@@ -311,10 +311,13 @@ function _compute_first_stage_fstats_via_ols(
             p_values[j] = T(NaN)
             continue
         end
+        # Rewrap the rescaled matrix: the degrees of freedom of the test come from its
+        # estimator and, for EWC(), from the B the estimate recorded.
         if !isnothing(first_stage)
-            vcov_matrix = vcov_matrix .*
-                          T(_finite_sample_factor(vcov_type, first_stage, true) /
-                            _finite_sample_factor(vcov_type, fs_model, true))
+            factor = T(_finite_sample_factor(vcov_type, first_stage, true) /
+                       _finite_sample_factor(vcov_type, fs_model, true))
+            vcov_matrix = _wrap_vcov(parent(vcov_matrix) .* factor,
+                CovarianceMatrices.estimator(vcov_matrix), vcov_matrix)
         end
 
         # Extract instrument coefficient block (last l × l)
@@ -333,7 +336,8 @@ function _compute_first_stage_fstats_via_ols(
         F_j = chi2 / l
 
         F_stats[j] = F_j
-        p_values[j] = fdistccdf(l, _cluster_test_dof(vcov_type, dof_residual_fs), F_j)
+        p_values[j] = _wald_pvalue(
+            vcov_matrix, l, _robust_test_dof(vcov_matrix, dof_residual_fs), F_j)
     end
 
     return F_stats, p_values

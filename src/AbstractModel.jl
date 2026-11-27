@@ -129,26 +129,57 @@ end
 """
     inference_dof(m) -> Int
 
-Degrees of freedom of the t and F distributions behind the p-values, the confidence
-intervals and the F test of `m`. With cluster-robust standard errors (`CR0`–`CR3`,
-`Cluster`) it is `G - 1`, where `G` is the number of clusters, or the smallest number of
-clusters over several cluster dimensions; this is R fixest's default,
-`ssc(t.df = "min")`. Otherwise it is `dof_residual(m)`.
+Degrees of freedom of the t distribution behind the p-values and the confidence
+intervals of `m`, and the denominator degrees of freedom of its F test.
+
+- With cluster-robust standard errors (`CR0`–`CR3`, `Cluster`) it is `G - 1`, where `G`
+  is the number of clusters, or the smallest number of clusters over several cluster
+  dimensions; this is R fixest's default, `ssc(t.df = "min")`.
+- With `EWC` standard errors it is the number of cosine basis functions `B`, given to
+  `EWC(B)` or chosen by `EWC()` from the number of observations. For fixed `B` the
+  t-statistic has a Student-t distribution with `B` degrees of freedom. The F test of
+  `q` restrictions refers `(B - q + 1) F / B` to the `F(q, B - q + 1)` distribution
+  (Lazarus, Lewis, Stock and Watson 2018, eq. 14), and its p-value is `NaN` when
+  `B < q`.
+- Otherwise it is `dof_residual(m)`.
 """
 inference_dof(m::AbstractRegressModel) = _test_dof(m, vcov(m))
 
 # Degrees of freedom of the tests of `m` computed with the covariance matrix `V`. The
-# linear and IV models apply `_cluster_test_dof` (utils/covariance.jl); other models,
+# linear and IV models apply `_robust_test_dof` (utils/covariance.jl); other models,
 # binary-response models among them, keep `dof_residual(m)`.
 _test_dof(m, V) = dof_residual(m)
 
-# `G - 1` for a cluster-robust covariance matrix or estimator `V`, and `dof` otherwise.
-_cluster_test_dof(V, dof) = dof
-function _cluster_test_dof(V::CovarianceMatrix, dof)
-    return _cluster_test_dof(CovarianceMatrices.estimator(V), dof)
+# The degrees of freedom of t tests with the covariance matrix or estimator `V`: `G - 1`
+# for a cluster-robust one, `B` for an EWC one, and `dof` otherwise.
+_robust_test_dof(V, dof) = dof
+function _robust_test_dof(V::CovarianceMatrix, dof)
+    return _robust_test_dof(CovarianceMatrices.estimator(V), dof)
 end
-function _cluster_test_dof(k::CovarianceMatrices.CR, dof)
+function _robust_test_dof(k::CovarianceMatrices.CR, dof)
     minimum(CovarianceMatrices.nclusters(k)) - 1
+end
+# An EWC covariance matrix. `EWC()` chooses B from the data, so only the estimate knows
+# it.
+const _EWCMatrix = CovarianceMatrix{T, <:AbstractMatrix{T}, CovarianceMatrices.EWC} where {T}
+
+_robust_test_dof(V::_EWCMatrix, dof) = CovarianceMatrices.information(V).B
+function _robust_test_dof(k::CovarianceMatrices.EWC, dof)
+    k.B === nothing && throw(ArgumentError(
+        "the degrees of freedom of EWC() tests depend on the B it chose, which only the " *
+        "estimated covariance matrix records"))
+    return k.B
+end
+
+# The p-value of the Wald statistic `F` (the chi-square statistic over `q`) of `q`
+# restrictions tested with the covariance matrix `V`, with `dof` denominator degrees of
+# freedom. With an EWC covariance, `(B - q + 1) F / B` has an `F(q, B - q + 1)`
+# distribution; the test needs `B >= q`.
+_wald_pvalue(V, q, dof, F) = fdistccdf(q, dof, F)
+function _wald_pvalue(V::_EWCMatrix, q, dof, F)
+    B = CovarianceMatrices.information(V).B
+    B < q && return oftype(float(F), NaN)
+    return fdistccdf(q, B - q + 1, (B - q + 1) / B * F)
 end
 
 function StatsAPI.confint(m::AbstractRegressModel; level::Real = 0.95)

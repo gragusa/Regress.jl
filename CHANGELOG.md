@@ -12,6 +12,14 @@
   They used `dof_residual(model)`. This is R fixest's default (`ssc(t.df = "min")`) and
   Stata's. Standard errors, `dof_residual` and estimates without clustering are
   unchanged. The printed summary states the degrees of freedom when they are `G - 1`.
+- **Tests with `EWC` standard errors use the fixed-b reference distributions.** With
+  `EWC(B)`, the coefficient p-values and confidence intervals use the t distribution with
+  `B` degrees of freedom. The F test of `q` restrictions refers `(B - q + 1) F / B` to
+  `F(q, B - q + 1)`, and its p-value is `NaN` when `B < q` (Lazarus, Lewis, Stock and
+  Watson 2018). This covers the F test of all slopes and the robust per-endogenous
+  first-stage F tests. They used `dof_residual(model)`. `EWC()` chooses
+  `B = floor(0.4 T^(2/3))` from the number of observations. This needs the
+  CovarianceMatrices release in which `EWC` estimates record `B` in `information(V)`.
 
 ### New Features
 

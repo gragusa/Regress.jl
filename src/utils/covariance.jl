@@ -970,17 +970,22 @@ end
 
 const RegressModel = Union{OLSEstimator, OLSMatrixEstimator, IVEstimator, IVMatrixEstimator}
 
-# Tests computed with a cluster-robust covariance use `G - 1` degrees of freedom (see
-# `inference_dof`).
-_test_dof(m::RegressModel, V) = _cluster_test_dof(V, dof_residual(m))
+# Tests computed with a cluster-robust covariance use `G - 1` degrees of freedom, and
+# those computed with an EWC covariance `B` (see `inference_dof`).
+_test_dof(m::RegressModel, V) = _robust_test_dof(V, dof_residual(m))
 
 # The note under a printed model: the variance estimator, and the degrees of freedom of
-# the t and F tests when they are `G - 1` rather than `dof_residual(m)`.
+# the tests when they are not `dof_residual(m)`.
 function _vcov_note(m::RegressModel)
-    note = "Note: Std. errors computed using $(vcov_type_name(m.vcov_estimator, vcov(m))) " *
+    V = vcov(m)
+    note = "Note: Std. errors computed using $(vcov_type_name(m.vcov_estimator, V)) " *
            "variance estimator"
-    df = inference_dof(m)
-    return df == dof_residual(m) ? note : note * "; t and F tests with G - 1 = $df dof"
+    return note * _test_dof_note(V, inference_dof(m), dof_residual(m))
+end
+
+_test_dof_note(V, df, dof) = df == dof ? "" : "; t and F tests with G - 1 = $df dof"
+function _test_dof_note(V::_EWCMatrix, df, dof)
+    return "; t tests with B = $df dof, F test with B - q + 1 dof"
 end
 
 const _VCOV_KEYWORDS = (:dofadjust, :demean, :prewhite)

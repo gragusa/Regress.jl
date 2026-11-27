@@ -1234,3 +1234,64 @@ end
         @test eltype(vcov(k, m)) === Float32
     end
 end
+
+@testitem "EWC tests use t(B) and the rescaled F" tags = [:ols, :iv, :vcov] begin
+    # With EWC(B), t tests use t(B), and the F test of q restrictions refers
+    # (B - q + 1) F / B to F(q, B - q + 1) (Lazarus, Lewis, Stock and Watson 2018).
+    using Regress
+    using DataFrames, StableRNGs
+    using CovarianceMatrices: EWC, information
+    using StatsBase: coef, stderror, confint, coeftable
+    using Regress: TSLS, fe, inference_dof, fdistccdf, tdistccdf, tdistinvcdf
+
+    rng = StableRNG(11)
+    n = 200
+    function ar(e)
+        u = copy(e)
+        for t in 2:length(u)
+            u[t] = 0.6 * u[t - 1] + e[t]
+        end
+        return u
+    end
+    df = DataFrame(x1 = ar(randn(rng, n)), x2 = ar(randn(rng, n)),
+        z1 = randn(rng, n), z2 = randn(rng, n))
+    df.endo = df.z1 .+ 0.5 .* df.z2 .+ ar(randn(rng, n))
+    df.y = 1 .+ 0.5 .* df.x1 .+ 0.2 .* df.x2 .+ ar(randn(rng, n))
+    df.yiv = 1 .+ df.endo .+ 0.3 .* df.x1 .+ ar(randn(rng, n))
+
+    m = Regress.ols(df, @formula(y ~ x1 + x2))
+    # EWC() takes B = floor(0.4 * 200^(2/3)) = 13
+    for (k, B) in ((EWC(8), 8), (EWC(), 13))
+        mk = m + vcov(k)
+        @test inference_dof(mk) == B
+        @test information(vcov(mk)).B == B
+        ct = coeftable(mk)
+        @test ct.cols[3] ≈ ct.cols[1] ./ ct.cols[2]
+        @test ct.cols[4] ≈ 2 .* tdistccdf.(B, abs.(ct.cols[3]))
+        c = tdistinvcdf(B, 0.95)
+        @test confint(mk; level = 0.9) ≈
+              hcat(coef(mk) .- c .* stderror(mk), coef(mk) .+ c .* stderror(mk))
+        # two slopes
+        @test mk.p ≈ fdistccdf(2, B - 1, (B - 1) / B * mk.F)
+        @test occursin("t tests with B = $B dof", sprint(show, mk))
+    end
+
+    # The F test of q = 3 slopes needs B >= 3.
+    m3 = Regress.ols(df, @formula(y ~ x1 + x2 + z1))
+    @test isnan((m3 + vcov(EWC(2))).p)
+    m3k = m3 + vcov(EWC(3))
+    @test m3k.p ≈ fdistccdf(3, 1, 1 / 3 * m3k.F)
+
+    # Robust first-stage F test of the two excluded instruments.
+    miv = Regress.iv(TSLS(), df, @formula(yiv ~ x1 + (endo ~ z1 + z2)))
+    mk = miv + vcov(EWC(8))
+    @test inference_dof(mk) == 8
+    @test mk.p_first_stage_robust[1] ≈ fdistccdf(2, 7, 7 / 8 * mk.F_first_stage_robust[1])
+    # The same holds with fixed effects, where the first-stage variance is rescaled.
+    df.g = repeat(1:4, inner = n ÷ 4)
+    mfe = Regress.iv(TSLS(), df, @formula(yiv ~ x1 + (endo ~ z1 + z2) + fe(g)))
+    mk = mfe + vcov(EWC(8))
+    @test mk.p_first_stage_robust[1] ≈ fdistccdf(2, 7, 7 / 8 * mk.F_first_stage_robust[1])
+
+    @test_throws "only the estimated covariance matrix" Regress._robust_test_dof(EWC(), 10)
+end

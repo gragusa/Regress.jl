@@ -101,7 +101,8 @@ With cluster-robust standard errors, the p-values and confidence intervals of th
 coefficients use the t distribution with `G - 1` degrees of freedom, and the F test of
 all slopes uses the F distribution with `G - 1` denominator degrees of freedom, where `G`
 is the number of clusters (with several cluster dimensions, the smallest). This is R
-fixest's default, `ssc(t.df = "min")`, and Stata's. Other estimators use
+fixest's default, `ssc(t.df = "min")`, and Stata's. With `EWC` standard errors the tests
+use `B`, the number of cosine basis functions (see EWC below). Other estimators use
 `dof_residual(model)`. `Regress.inference_dof(model)` returns the degrees of freedom in use:
 
 ```julia
@@ -134,6 +135,22 @@ model_hac = model + vcov(Bartlett(5))
 
 # Quadratic spectral kernel
 model_qs = model + vcov(QuadraticSpectral(10))
+```
+
+### EWC
+
+The equal-weighted cosine estimator `EWC(B)` averages the outer products of the
+projections of the moments on `B` cosines. With `B` held fixed as the sample grows, the
+t-statistic has a Student-t distribution with `B` degrees of freedom, so the p-values and
+confidence intervals use t(`B`). For `q` restrictions, `(B - q + 1) F / B` has an
+`F(q, B - q + 1)` distribution, which gives the p-value of the Wald F test; with `B < q`
+that p-value is `NaN` (Lazarus, Lewis, Stock and Watson 2018). These results hold for
+any `B`; the choice of `B` trades size against power. `EWC()` uses the rule those
+authors recommend, `B = floor(0.4 T^(2/3))` with `T` the number of observations:
+
+```julia
+model_ewc = model + vcov(EWC())
+Regress.inference_dof(model_ewc)   # the B that EWC() chose
 ```
 
 ### Driscoll-Kraay
@@ -178,7 +195,9 @@ The F-statistic is computed as:
 F = (1/q) * beta' * inv(V[non-intercept, non-intercept]) * beta
 ```
 
-where `q` is the number of non-intercept coefficients.
+where `q` is the number of non-intercept coefficients. Its p-value uses the
+`F(q, inference_dof(model))` distribution, except with `EWC` standard errors, where it
+refers `(B - q + 1) F / B` to `F(q, B - q + 1)`.
 
 ## Performance Considerations
 

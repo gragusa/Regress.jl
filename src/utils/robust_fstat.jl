@@ -21,7 +21,9 @@ number of restrictions (coefficients being tested).
 - `has_intercept::Bool`: Whether the model has an intercept (first coef)
 - `dof::Int`: Denominator degrees of freedom of the F distribution of the p-value:
   `G - 1` for a cluster-robust `vcov_matrix`, the residual degrees of freedom otherwise
-  (see [`inference_dof`](@ref))
+  (see [`inference_dof`](@ref)). With an EWC `vcov_matrix` with `B` basis functions,
+  the p-value refers `(B - q + 1) F / B` to `F(q, B - q + 1)` instead, and is `NaN`
+  when `B < q`.
 
 # Returns
 - `(F, p)`: Tuple of F-statistic and p-value
@@ -67,8 +69,7 @@ function compute_robust_fstat(
     chi2 = beta_test' * (V_chol \ beta_test)
     F = chi2 / q
 
-    # p-value from F distribution with (q, dof) degrees of freedom
-    p = fdistccdf(q, dof, F)
+    p = _wald_pvalue(vcov_matrix, q, dof, F)
 
     return F, p
 end
