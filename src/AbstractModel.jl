@@ -161,7 +161,8 @@ function _robust_test_dof(k::CovarianceMatrices.CR, dof)
 end
 # An EWC covariance matrix. `EWC()` chooses B from the data, so only the estimate knows
 # it.
-const _EWCMatrix = CovarianceMatrix{T, <:AbstractMatrix{T}, CovarianceMatrices.EWC} where {T}
+const _EWCMatrix = CovarianceMatrix{
+    T, <:AbstractMatrix{T}, CovarianceMatrices.EWC} where {T}
 
 _robust_test_dof(V::_EWCMatrix, dof) = CovarianceMatrices.information(V).B
 function _robust_test_dof(k::CovarianceMatrices.EWC, dof)
